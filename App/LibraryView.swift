@@ -11,11 +11,9 @@ struct LibraryView: View {
     @State private var skipped: Set<URL> = []
 
     private enum Sheet: Identifiable {
-        case picker
         case assign(URL)
         var id: String {
             switch self {
-            case .picker: "picker"
             case .assign(let url): "assign-\(url.path)"
             }
         }
@@ -48,22 +46,10 @@ struct LibraryView: View {
             }
             .navigationTitle(selected.displayName)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Import", systemImage: "plus") { sheet = .picker } }
+            .toolbar { Button("Import", systemImage: "plus", action: importFiles) }
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .picker:
-                DocumentPicker(
-                    onPick: { urls in
-                        self.sheet = nil
-                        let report = library.importFiles(urls)
-                        if let last = report.placed.last { selected = last }
-                        if !report.errors.isEmpty { error = report.errors.joined(separator: "\n") }
-                        for url in urls { try? FileManager.default.removeItem(at: url) }  // leftover temporary copies
-                        askAboutNextUnassigned()
-                    },
-                    onCancel: { self.sheet = nil })
-                .ignoresSafeArea()
             case .assign(let file):
                 AssignSystemView(file: file) { system in
                     self.sheet = nil
@@ -88,6 +74,16 @@ struct LibraryView: View {
         }
         .onAppear {
             library.reload()
+            askAboutNextUnassigned()
+        }
+    }
+
+    private func importFiles() {
+        DocumentPicker.present { urls in
+            let report = library.importFiles(urls)
+            if let last = report.placed.last { selected = last }
+            if !report.errors.isEmpty { error = report.errors.joined(separator: "\n") }
+            for url in urls { try? FileManager.default.removeItem(at: url) }  // leftover temporary copies
             askAboutNextUnassigned()
         }
     }
