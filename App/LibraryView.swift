@@ -61,8 +61,15 @@ struct LibraryView: View {
             .navigationTitle("Omega")
             .toolbar { Button("Import", systemImage: "plus") { importing = true } }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
-            importFiles(result)
+        .sheet(isPresented: $importing) {
+            DocumentPicker(
+                onPick: { urls in
+                    importing = false
+                    importFiles(.success(urls))
+                    for url in urls { try? FileManager.default.removeItem(at: url) }  // temporary copies
+                },
+                onCancel: { importing = false })
+            .ignoresSafeArea()
         }
         .fullScreenCover(item: $playing) { PlayerView(game: $0) }
         .alert("Import failed", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -82,7 +89,8 @@ struct LibraryView: View {
 
     private func importFiles(_ result: Result<[URL], Error>) {
         do {
-            for source in try result.get() {
+            let sources = try result.get()
+            for source in sources {
                 let scoped = source.startAccessingSecurityScopedResource()
                 defer { if scoped { source.stopAccessingSecurityScopedResource() } }
                 let ext = source.pathExtension.lowercased()

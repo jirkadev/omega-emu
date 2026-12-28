@@ -12,6 +12,9 @@ To keep your signing settings out of git, create `Local.xcconfig`:
     DEVELOPMENT_TEAM = XXXXXXXXXX
     BUNDLE_ID = your.bundle.id
 
+## Install on a connected iPad
+    scripts/install-ipad.sh     # signed build over USB (team from Local.xcconfig)
+
 ## Unsigned IPA
     scripts/make-ipa.sh         # writes build/omega-emu-v<version>-<dd.mm.yyyy>-<hh.mm>.ipa (plus .zip)
 
@@ -32,6 +35,6 @@ includes the core. `libretro.h` carries its own MIT notice.
 
 ## Next
 - Play-test on a device (video, audio, touch, controller, battery saves)
-- Save states, zip import, layouts per system, licenses screen
+- Save states, layouts per system, ROM header detection, licenses screen
 - Performance spike for Saturn and Dreamcast without JIT
 - Mega-CD (needs user-supplied BIOS) and 32X (needs PicoDrive)

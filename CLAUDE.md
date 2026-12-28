@@ -18,11 +18,15 @@ Build and test commands: `README.md`.
 
 ## Status (2026-12-28)
 - One Mac test passes (core loads, renders a test ROM). iOS build and IPA succeed.
-- Never run on a device: audio, input, saves and UI are untested.
+- Runs on an iPad (sideloaded): import (files and zip) and playing a game work.
+  Audio, touch/controller input, saves and layouts still need checking.
+- Import uses a copy-mode document picker; `Info-Extra.plist` exposes `Documents/Roms` in Files.
+- `scripts/install-ipad.sh` builds, installs and launches a signed build over USB.
 
 ## Next
 1. Play-test on the iPad and fix what it shows
 2. Save states and resume
 3. Touch layouts per system and orientation (controls can cover the picture)
 4. Saturn and Dreamcast speed test without JIT
-5. Box art, zip import, favorites, licenses screen
+5. Detect the system from the ROM header (not just the extension)
+6. Box art, favorites, licenses screen
