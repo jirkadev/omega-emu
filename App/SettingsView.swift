@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(CoverDownloader.settingKey) private var downloadCovers = true
     @State private var folderName = DocumentPicker.importFolderName
 
     var body: some View {
@@ -16,6 +17,12 @@ struct SettingsView: View {
                     .tint(.primary)
                 } footer: {
                     Text("Optional. The file picker opens here when you import games.")
+                }
+
+                Section {
+                    Toggle("Download box art", isOn: $downloadCovers)
+                } footer: {
+                    Text("Finds covers by game name in the libretro collection (libretro.com and GitHub).")
                 }
 
                 Section("About") {

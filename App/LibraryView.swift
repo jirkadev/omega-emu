@@ -1,8 +1,16 @@
 import EmulatorKit
+import PhotosUI
 import SwiftUI
 
 struct LibraryView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(CoverDownloader.settingKey) private var downloadCovers = true
     @State private var library = RomLibrary()
+    @State private var covers = CoverDownloader()
+    /// The game whose cover is being picked from Photos.
+    @State private var coverGame: Game?
+    @State private var pickingCover = false
+    @State private var photo: PhotosPickerItem?
     @State private var selected: ConsoleSystem = .megaDrive
     @State private var sheet: Sheet?
     @State private var playing: Game?
@@ -23,16 +31,20 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack {
-            // One page per console: swipe left or right to change.
-            TabView(selection: $selected) {
-                ForEach(ConsoleSystem.allCases) { system in
-                    SystemPage(system: system, games: library.games[system] ?? [],
-                               play: { playing = $0 }, delete: library.delete)
-                        .tag(system)
+            VStack(spacing: 0) {
+                // One page per console: swipe left or right to change.
+                TabView(selection: $selected) {
+                    ForEach(ConsoleSystem.allCases) { system in
+                        SystemPage(system: system, games: library.games[system] ?? [],
+                                   play: { playing = $0 }, chooseCover: { (coverGame, pickingCover) = ($0, true) }, delete: delete)
+                            .tag(system)
+                    }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .always))
+                .indexViewStyle(.page(backgroundDisplayMode: .always))
+                if covers.total > 0 || covers.problem != nil { CoverStatusBar(covers: covers) }
             }
-            .tabViewStyle(.page(indexDisplayMode: .always))
-            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            .animation(.default, value: covers.total > 0 || covers.problem != nil)
             .navigationTitle(selected.displayName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -65,7 +77,19 @@ struct LibraryView: View {
                 }
             }
         }
+        .environment(covers)
         .fullScreenCover(item: $playing) { PlayerView(game: $0) }
+        .photosPicker(isPresented: $pickingCover, selection: $photo, matching: .images)
+        .onChange(of: photo) { _, item in
+            guard let item, let game = coverGame else { return }
+            Task {
+                covers.setCover((try? await item.loadTransferable(type: Data.self)) ?? Data(), for: game)
+                photo = nil
+            }
+        }
+        .onChange(of: library.games) { updateCovers() }
+        .onChange(of: scenePhase) { if scenePhase == .active { updateCovers() } }
+        .onChange(of: downloadCovers) { if downloadCovers { updateCovers() } else { covers.stop() } }
         .alert("Import problem", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
         } message: {
             Text(error ?? "")
@@ -74,6 +98,15 @@ struct LibraryView: View {
             library.reload()
             askAboutNextUnassigned()
         }
+    }
+
+    private func updateCovers() {
+        covers.update(ConsoleSystem.allCases.flatMap { library.games[$0] ?? [] })
+    }
+
+    private func delete(_ game: Game) {
+        covers.forget(game)
+        library.delete(game)
     }
 
     private func importFiles(_ urls: [URL]) {
@@ -95,10 +128,36 @@ struct LibraryView: View {
     }
 }
 
+/// Progress of the box art download, at the bottom of the library.
+private struct CoverStatusBar: View {
+    let covers: CoverDownloader
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let problem = covers.problem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+            } else {
+                HStack {
+                    Text("Box art: \(covers.current ?? "")").lineLimit(1)
+                    Spacer()
+                    Text("\(covers.done) of \(covers.total)").monospacedDigit().foregroundStyle(.secondary)
+                }
+                ProgressView(value: Double(covers.done), total: Double(max(covers.total, 1)))
+            }
+        }
+        .font(.footnote)
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
 private struct SystemPage: View {
     let system: ConsoleSystem
     let games: [Game]
     let play: (Game) -> Void
+    let chooseCover: (Game) -> Void
     let delete: (Game) -> Void
 
     private let columns = [GridItem(.adaptive(minimum: 120, maximum: 190), spacing: 16, alignment: .top)]
@@ -116,6 +175,7 @@ private struct SystemPage: View {
                     Button { play(game) } label: { GameCard(game: game) }
                         .buttonStyle(.plain)
                         .contextMenu {
+                            Button("Choose Cover…", systemImage: "photo") { chooseCover(game) }
                             Button("Delete", systemImage: "trash", role: .destructive) { delete(game) }
                         }
                 }
@@ -132,18 +192,22 @@ private struct SystemPage: View {
     }
 }
 
-/// A cartridge-shaped cover with the game's name underneath.
+/// A box-shaped cover with the game's name underneath.
 private struct GameCard: View {
     let game: Game
+    @Environment(CoverDownloader.self) private var covers
+
+    /// Width divided by height of the game boxes, about the same for all four consoles.
+    private static let boxRatio = 0.7
 
     var body: some View {
         VStack(spacing: 8) {
             Color.clear
-                .aspectRatio(game.system.coverAspectRatio, contentMode: .fit)
+                .aspectRatio(Self.boxRatio, contentMode: .fit)
                 .overlay { cover }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
-            Text(game.title)
+            Text(game.displayTitle)
                 .font(.footnote.weight(.medium))
                 .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.center)
@@ -151,12 +215,14 @@ private struct GameCard: View {
     }
 
     @ViewBuilder private var cover: some View {
+        let version = covers.versions[game.url, default: 0]
         if let url = RomLibrary.coverURL(for: game) {
             AsyncImage(url: url) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
                 placeholder
             }
+            .id(version)
         } else {
             placeholder
         }

@@ -31,4 +31,4 @@ Build and test commands: `README.md`.
 3. Touch layouts per system and orientation (controls can cover the picture)
 4. Saturn and Dreamcast speed test without JIT
 5. Detect the system from the ROM header (not just the extension)
-6. Box art, favorites
+6. Favorites

@@ -5,6 +5,8 @@ import Observation
 struct Game: Identifiable, Hashable {
     let url: URL
     let system: ConsoleSystem
+    /// Short name for the grid, without region tags.
+    var displayTitle: String
     var id: URL { url }
     var title: String { url.deletingPathExtension().lastPathComponent }
 }
@@ -21,12 +23,16 @@ final class RomLibrary {
     /// Game files we could not assign to a console yet. They wait in the Roms folder.
     private(set) var unassigned: [URL] = []
 
-    /// Covers live in Documents/Covers/<Console>/<game title>.png (or jpg), so they can be added later
-    /// by hand or by a downloader.
-    static let coversRoot = URL.documentsDirectory.appending(path: "Covers")
+    /// Covers live in Documents/Covers/<Console>/<game title>.png (or jpg), from CoverDownloader
+    /// or added by hand.
+    nonisolated static let coversRoot = URL.documentsDirectory.appending(path: "Covers")
 
-    static func coverURL(for game: Game) -> URL? {
-        let folder = coversRoot.appending(path: game.system.folderName, directoryHint: .isDirectory)
+    nonisolated static func coversFolder(for system: ConsoleSystem) -> URL {
+        coversRoot.appending(path: system.folderName, directoryHint: .isDirectory)
+    }
+
+    nonisolated static func coverURL(for game: Game) -> URL? {
+        let folder = coversFolder(for: game.system)
         return ["png", "jpg", "jpeg"].lazy
             .map { folder.appending(path: game.title + "." + $0) }
             .first { FileManager.default.fileExists(atPath: $0.path) }
@@ -66,9 +72,14 @@ final class RomLibrary {
         }
 
         games = Dictionary(uniqueKeysWithValues: ConsoleSystem.allCases.map { system in
-            let found = contents(of: folder(for: system)).filter(Self.isGame)
-                .map { Game(url: $0, system: system) }
-                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            var found = contents(of: folder(for: system)).filter(Self.isGame).map { url in
+                Game(url: url, system: system,
+                     displayTitle: CoverCatalog.displayTitle(url.deletingPathExtension().lastPathComponent))
+            }
+            // Two releases of one game keep their full names, so they can be told apart.
+            let counts = Dictionary(grouping: found, by: \.displayTitle).mapValues(\.count)
+            for i in found.indices where counts[found[i].displayTitle]! > 1 { found[i].displayTitle = found[i].title }
+            found.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
             return (system, found)
         })
     }
