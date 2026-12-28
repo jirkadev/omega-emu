@@ -40,19 +40,33 @@ final class Session {
     private(set) var error: String?
     let input = InputState()
     private var audio: AudioOutput?
+    /// Holds the game unpacked from its zip while it plays.
+    private var scratch: URL?
 
     func start(_ game: Game) {
         guard emulator == nil else { return }
         guard let core = Bundle.main.privateFrameworksURL?
             .appending(path: "genesis_plus_gx.framework/genesis_plus_gx") else { return }
         do {
-            let emulator = try Emulator(core: core, rom: game.url, dataDirectory: .documentsDirectory)
+            let emulator = try Emulator(core: core, rom: try unpack(game.url), dataDirectory: .documentsDirectory)
             audio = try? AudioOutput(sampleRate: emulator.sampleRate)
             self.emulator = emulator
             UIApplication.shared.isIdleTimerDisabled = true
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// The core reads a plain file, so a zipped game is unpacked to a temporary folder first.
+    private func unpack(_ url: URL) throws -> URL {
+        guard url.pathExtension.lowercased() == "zip" else { return url }
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        scratch = folder
+        guard let rom = try ZipArchive.extract(from: url, extensions: Emulator.romExtensions, to: folder).first else {
+            throw ZipArchive.ZipError.corrupt(url.lastPathComponent)
+        }
+        return rom
     }
 
     func setActive(_ active: Bool) {
@@ -64,6 +78,8 @@ final class Session {
         audio = nil
         emulator?.stop()
         emulator = nil
+        if let scratch { try? FileManager.default.removeItem(at: scratch) }
+        scratch = nil
         UIApplication.shared.isIdleTimerDisabled = false
     }
 }

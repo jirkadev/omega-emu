@@ -14,6 +14,9 @@ enum ZipArchive {
         }
     }
 
+    static let maxEntryBytes = 256 << 20
+    static let maxTotalBytes = 1 << 30
+
     struct Entry {
         let name: String
         let method: UInt16
@@ -28,10 +31,16 @@ enum ZipArchive {
     static func extract(from url: URL, extensions: [String], to directory: URL) throws -> [URL] {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         var extracted: [URL] = []
+        var total = 0
         for entry in try entries(in: data) {
             let name = (entry.name as NSString).lastPathComponent
             guard !entry.name.hasSuffix("/"), !name.hasPrefix("."), !entry.name.hasPrefix("__MACOSX"),
                   extensions.contains((name as NSString).pathExtension.lowercased()) else { continue }
+            // Declared sizes can lie, so cap them before allocating (stops zip bombs).
+            total += entry.uncompressedSize
+            guard entry.uncompressedSize <= maxEntryBytes, total <= maxTotalBytes else {
+                throw ZipError.unsupported("archive too large")
+            }
             let target = directory.appending(path: name)
             if FileManager.default.fileExists(atPath: target.path) { continue }
             try contents(of: entry, in: data).write(to: target, options: .atomic)
@@ -101,6 +110,66 @@ enum ZipArchive {
         default:
             throw ZipError.unsupported("compression method \(entry.method)")
         }
+    }
+
+    // MARK: Writing
+
+    /// Writes a zip holding one file (deflated when that makes it smaller).
+    static func create(zip: URL, containing file: URL) throws {
+        let content = try Data(contentsOf: file, options: .mappedIfSafe)
+        let name = Data(file.lastPathComponent.utf8)
+        let crc = crc32(content)
+
+        var method: UInt16 = 8
+        var payload = Data(count: content.count + 1024)
+        let packed = payload.withUnsafeMutableBytes { out in
+            content.withUnsafeBytes { input in
+                guard let outBase = out.bindMemory(to: UInt8.self).baseAddress,
+                      let inBase = input.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return compression_encode_buffer(outBase, out.count, inBase, input.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        if packed > 0, packed < content.count {
+            payload.removeSubrange(packed...)
+        } else {
+            method = 0
+            payload = content
+        }
+
+        func put16(_ d: inout Data, _ v: UInt16) { d.append(UInt8(v & 0xFF)); d.append(UInt8(v >> 8)) }
+        func put32(_ d: inout Data, _ v: UInt32) { put16(&d, UInt16(v & 0xFFFF)); put16(&d, UInt16(v >> 16)) }
+
+        // Fields shared by the local and central headers: flags (UTF-8 names), method, DOS time/date.
+        func common(_ d: inout Data) {
+            put16(&d, 0x0800); put16(&d, method); put16(&d, 0); put16(&d, 0x0021)
+            put32(&d, crc); put32(&d, UInt32(payload.count)); put32(&d, UInt32(content.count))
+            put16(&d, UInt16(name.count)); put16(&d, 0)
+        }
+
+        var out = Data()
+        put32(&out, 0x0403_4b50); put16(&out, 20)
+        common(&out)
+        out.append(name)
+        out.append(payload)
+
+        let centralStart = out.count
+        put32(&out, 0x0201_4b50); put16(&out, 20); put16(&out, 20)
+        common(&out)
+        put16(&out, 0); put16(&out, 0); put16(&out, 0); put32(&out, 0); put32(&out, 0)  // comment, disk, attrs, local offset
+        out.append(name)
+        let centralSize = out.count - centralStart
+
+        put32(&out, 0x0605_4b50); put16(&out, 0); put16(&out, 0); put16(&out, 1); put16(&out, 1)
+        put32(&out, UInt32(centralSize)); put32(&out, UInt32(centralStart)); put16(&out, 0)
+        try out.write(to: zip, options: .atomic)
+    }
+
+    private static let crcTable: [UInt32] = (0..<256).map { n in
+        (0..<8).reduce(UInt32(n)) { c, _ in c & 1 == 1 ? 0xEDB8_8320 ^ (c >> 1) : c >> 1 }
+    }
+
+    private static func crc32(_ data: Data) -> UInt32 {
+        ~data.reduce(UInt32.max) { crcTable[Int(($0 ^ UInt32($1)) & 0xFF)] ^ ($0 >> 8) }
     }
 
     private static func u16(_ data: Data, _ at: Int) -> UInt16 {

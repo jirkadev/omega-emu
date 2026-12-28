@@ -37,10 +37,16 @@ final class RomLibrary {
             if isNew { writePlaceholder(in: folder, system: system) }
         }
 
-        // Game files dropped straight into Roms (or imported before the console folders existed).
+        // Anything dropped straight into Roms: unpack archives and bundles, zip loose ROMs,
+        // then file each single-ROM zip by its console (or ask).
+        for file in contents(of: Self.root) where Self.isGame(file) {
+            if Self.isZip(file) && Self.isSingleROM(file) { continue }
+            var ignored = ImportReport()
+            _ = try? ingest(file, into: &ignored)
+        }
         unassigned = []
         for file in contents(of: Self.root) where Self.isGame(file) {
-            if let system = ConsoleSystem.detect(url: file) {
+            if let system = detect(file) {
                 _ = try? place(file, in: system)
             } else {
                 unassigned.append(file)
@@ -62,21 +68,18 @@ final class RomLibrary {
         var errors: [String] = []
     }
 
-    /// Imports files the picker copied for us. Source files are moved, so callers should
+    /// Imports files the picker copied for us: games, zips, zips inside zips. Every game ends up
+    /// as its own zip in its console's folder. Sources are moved or removed, so callers should
     /// pass temporary copies only.
     func importFiles(_ urls: [URL]) -> ImportReport {
         var report = ImportReport()
         for source in urls {
-            let ext = source.pathExtension.lowercased()
+            guard Self.isGame(source) else {
+                report.errors.append("\(source.lastPathComponent) is not a supported game file.")
+                continue
+            }
             do {
-                if ext == "zip" {
-                    let found = try importZip(source, into: &report)
-                    if found == 0 { report.errors.append("\(source.lastPathComponent) has no game files.") }
-                } else if Emulator.romExtensions.contains(ext) {
-                    try importGame(source, into: &report)
-                } else {
-                    report.errors.append("\(source.lastPathComponent) is not a supported game file.")
-                }
+                if try ingest(source, into: &report) == 0 { report.errors.append("\(source.lastPathComponent) has no game files.") }
             } catch {
                 report.errors.append("\(source.lastPathComponent): \(error.localizedDescription)")
             }
@@ -98,23 +101,55 @@ final class RomLibrary {
 
     // MARK: Helpers
 
-    private func importZip(_ zip: URL, into report: inout ImportReport) throws -> Int {
-        let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+    private static let maxDepth = 4
+
+    /// Stores every game found in `file` and returns how many. A zip with exactly one game is kept as
+    /// it is; bigger or nested archives are opened; loose games are zipped to save space.
+    private func ingest(_ file: URL, depth: Int = 0, into report: inout ImportReport) throws -> Int {
+        guard Self.isZip(file) else { return try ingestROM(file, into: &report) }
+        guard depth < Self.maxDepth else { throw ZipArchive.ZipError.unsupported("archives nested too deep") }
+        let scratch = try makeScratch()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let files = try ZipArchive.extract(from: zip, extensions: Emulator.romExtensions, to: scratch)
-        for file in files { try importGame(file, into: &report) }
-        return files.count
+        let found = try ZipArchive.extract(from: file, extensions: Emulator.romExtensions + ["zip"], to: scratch)
+        let roms = found.filter { !Self.isZip($0) }
+        if roms.count == 1 && found.count == 1 {
+            let system = ConsoleSystem.detect(url: roms[0])
+            _ = try place(file, in: system)
+            if let system { report.placed.append(system) }
+            return 1
+        }
+        var count = 0
+        for inner in found { count += try ingest(inner, depth: depth + 1, into: &report) }
+        try? FileManager.default.removeItem(at: file)
+        return count
     }
 
-    private func importGame(_ file: URL, into report: inout ImportReport) throws {
-        if let system = ConsoleSystem.detect(url: file) {
-            _ = try place(file, in: system)
-            report.placed.append(system)
-        } else {
-            // Park it in Roms; the library asks which console it belongs to.
-            _ = try place(file, in: nil)
-        }
+    /// Zips a loose game and files it.
+    private func ingestROM(_ rom: URL, into report: inout ImportReport) throws -> Int {
+        let system = ConsoleSystem.detect(url: rom)
+        let scratch = try makeScratch()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let zip = scratch.appending(path: rom.deletingPathExtension().lastPathComponent + ".zip")
+        try ZipArchive.create(zip: zip, containing: rom)
+        _ = try place(zip, in: system)
+        try? FileManager.default.removeItem(at: rom)
+        if let system { report.placed.append(system) }
+        return 1
+    }
+
+    /// Console of a game file in the Roms root: from its header, looking inside zips.
+    private func detect(_ file: URL) -> ConsoleSystem? {
+        guard Self.isZip(file) else { return ConsoleSystem.detect(url: file) }
+        guard let scratch = try? makeScratch() else { return nil }
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let roms = (try? ZipArchive.extract(from: file, extensions: Emulator.romExtensions, to: scratch)) ?? []
+        return roms.first.flatMap { ConsoleSystem.detect(url: $0) }
+    }
+
+    private func makeScratch() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
     }
 
     /// Moves `file` into the console's folder (or the Roms root for `nil`). An existing file wins.
@@ -135,12 +170,25 @@ final class RomLibrary {
         (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
     }
 
+    private static func isZip(_ url: URL) -> Bool { url.pathExtension.lowercased() == "zip" }
+
     private static func isGame(_ url: URL) -> Bool {
-        Emulator.romExtensions.contains(url.pathExtension.lowercased())
+        isZip(url) || Emulator.romExtensions.contains(url.pathExtension.lowercased())
+    }
+
+    /// True for a zip that holds one game and nothing nested, so it can be filed unchanged.
+    private static func isSingleROM(_ zip: URL) -> Bool {
+        guard let data = try? Data(contentsOf: zip, options: .mappedIfSafe),
+              let entries = try? ZipArchive.entries(in: data) else { return false }
+        let names = entries.map { ($0.name as NSString) }.filter {
+            !$0.hasSuffix("/") && !$0.lastPathComponent.hasPrefix(".") && !$0.hasPrefix("__MACOSX")
+        }
+        let exts = names.map { $0.pathExtension.lowercased() }
+        return exts.filter(Emulator.romExtensions.contains).count == 1 && !exts.contains("zip")
     }
 
     private func writePlaceholder(in folder: URL, system: ConsoleSystem) {
-        let note = "Put your \(system.displayName) games in this folder (\(system.extensions.map { "." + $0 }.joined(separator: " "))).\nThen open Omega again.\n"
+        let note = "Put your \(system.displayName) games in this folder (zip or \(system.extensions.map { "." + $0 }.joined(separator: " "))).\nThen open Omega again.\n"
         try? note.write(to: folder.appending(path: Self.placeholderName), atomically: true, encoding: .utf8)
     }
 }
