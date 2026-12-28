@@ -1,0 +1,69 @@
+import EmulatorKit
+import SwiftUI
+
+struct PlayerView: View {
+    let game: Game
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var session = Session()
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let emulator = session.emulator {
+                GameView(emulator: emulator, input: session.input)
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .frame(maxHeight: .infinity)
+                TouchControls(input: session.input)
+            } else if let error = session.error {
+                Text(error).foregroundStyle(.white).padding()
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            Button("Close", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+                .font(.title2)
+                .padding()
+        }
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .onAppear { session.start(game) }
+        .onDisappear { session.stop() }
+        .onChange(of: scenePhase) { _, phase in session.setActive(phase == .active) }
+    }
+}
+
+@Observable
+final class Session {
+    private(set) var emulator: Emulator?
+    private(set) var error: String?
+    let input = InputState()
+    private var audio: AudioOutput?
+
+    func start(_ game: Game) {
+        guard emulator == nil else { return }
+        guard let core = Bundle.main.privateFrameworksURL?
+            .appending(path: "genesis_plus_gx.framework/genesis_plus_gx") else { return }
+        do {
+            let emulator = try Emulator(core: core, rom: game.url, dataDirectory: .documentsDirectory)
+            audio = try? AudioOutput(sampleRate: emulator.sampleRate)
+            self.emulator = emulator
+            UIApplication.shared.isIdleTimerDisabled = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func setActive(_ active: Bool) {
+        if active { audio?.resume() } else { emulator?.saveSRAM(); audio?.pause() }
+    }
+
+    func stop() {
+        audio?.pause()
+        audio = nil
+        emulator?.stop()
+        emulator = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+}

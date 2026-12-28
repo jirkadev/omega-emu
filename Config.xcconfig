@@ -1,0 +1,2 @@
+BUNDLE_ID = cz.nedatluj.omega-emu
+#include? "Local.xcconfig"

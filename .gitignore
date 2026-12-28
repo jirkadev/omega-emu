@@ -1,0 +1,8 @@
+build/
+.build/
+.DS_Store
+xcuserdata/
+Local.xcconfig
+*.sms
+*.md.bin
+.idea/
