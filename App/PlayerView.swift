@@ -21,16 +21,34 @@ struct PlayerView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            Button("Close", systemImage: "xmark") { dismiss() }
-                .labelStyle(.iconOnly)
-                .font(.title2)
-                .padding()
+            // The frame is inside the label so all of it takes taps, not just the glyph.
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.title3)
+                    .frame(width: 44, height: 44)
+                    .modifier(GlassCircle())
+                    .padding(12)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onAppear { session.start(game) }
         .onDisappear { session.stop() }
         .onChange(of: scenePhase) { _, phase in session.setActive(phase == .active) }
+    }
+}
+
+/// The round glass background iOS gives toolbar buttons, for a button outside a toolbar.
+private struct GlassCircle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            content.background(.ultraThinMaterial, in: Circle())
+        }
     }
 }
 
