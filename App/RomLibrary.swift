@@ -21,6 +21,17 @@ final class RomLibrary {
     /// Game files we could not assign to a console yet. They wait in the Roms folder.
     private(set) var unassigned: [URL] = []
 
+    /// Covers live in Documents/Covers/<Console>/<game title>.png (or jpg), so they can be added later
+    /// by hand or by a downloader.
+    static let coversRoot = URL.documentsDirectory.appending(path: "Covers")
+
+    static func coverURL(for game: Game) -> URL? {
+        let folder = coversRoot.appending(path: game.system.folderName, directoryHint: .isDirectory)
+        return ["png", "jpg", "jpeg"].lazy
+            .map { folder.appending(path: game.title + "." + $0) }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
     func folder(for system: ConsoleSystem) -> URL {
         Self.root.appending(path: system.folderName, directoryHint: .isDirectory)
     }

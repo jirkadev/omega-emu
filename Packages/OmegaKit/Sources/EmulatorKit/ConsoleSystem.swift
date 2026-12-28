@@ -17,6 +17,17 @@ public enum ConsoleSystem: String, CaseIterable, Identifiable, Hashable, Sendabl
 
     public var folderName: String { displayName }
 
+    /// Width divided by height of the cartridge front, so covers keep the real shape of each system.
+    /// Estimates from the cartridges' label areas; change them here if a system looks off.
+    public var coverAspectRatio: Double {
+        switch self {
+        case .megaDrive: 0.80
+        case .masterSystem: 0.72
+        case .gameGear: 0.88
+        case .sg1000: 0.75
+        }
+    }
+
     /// File extensions people use for this system. `bin` is shared, so it is not listed here.
     public var extensions: [String] {
         switch self {

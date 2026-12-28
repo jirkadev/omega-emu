@@ -109,18 +109,88 @@ private struct SystemPage: View {
     let play: (Game) -> Void
     let delete: (Game) -> Void
 
+    private let columns = [GridItem(.adaptive(minimum: 120, maximum: 190), spacing: 16, alignment: .top)]
+
     var body: some View {
-        List {
-            ForEach(games) { game in
-                Button(game.title) { play(game) }
+        ScrollView {
+            if !games.isEmpty {
+                Text(games.count == 1 ? "1 game" : "\(games.count) games")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal)
             }
-            .onDelete { offsets in offsets.map { games[$0] }.forEach(delete) }
+            LazyVGrid(columns: columns, spacing: 20) {
+                ForEach(games) { game in
+                    Button { play(game) } label: { GameCard(game: game) }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Delete", systemImage: "trash", role: .destructive) { delete(game) }
+                        }
+                }
+            }
+            .padding([.horizontal, .bottom])
+            .padding(.bottom, 60)  // room for the page dots and build label
         }
         .overlay {
             if games.isEmpty {
                 ContentUnavailableView("No \(system.displayName) games", systemImage: "gamecontroller",
                                        description: Text("Import with + or copy files to Files → Omega → Roms → \(system.folderName). Swipe for other consoles."))
             }
+        }
+    }
+}
+
+/// A cartridge-shaped cover with the game's name underneath.
+private struct GameCard: View {
+    let game: Game
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Color.clear
+                .aspectRatio(game.system.coverAspectRatio, contentMode: .fit)
+                .overlay { cover }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+            Text(game.title)
+                .font(.footnote.weight(.medium))
+                .lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    @ViewBuilder private var cover: some View {
+        if let url = RomLibrary.coverURL(for: game) {
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                placeholder
+            }
+        } else {
+            placeholder
+        }
+    }
+
+    /// Shown until a game has a cover.
+    private var placeholder: some View {
+        ZStack {
+            LinearGradient(colors: [game.system.tint, game.system.tint.opacity(0.45)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(spacing: 6) {
+                Image(systemName: "gamecontroller.fill").font(.title)
+                Text(game.system.displayName).font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(.white.opacity(0.85))
+        }
+    }
+}
+
+private extension ConsoleSystem {
+    var tint: Color {
+        switch self {
+        case .megaDrive: .indigo
+        case .masterSystem: .red
+        case .gameGear: .teal
+        case .sg1000: .orange
         }
     }
 }
