@@ -46,7 +46,16 @@ struct LibraryView: View {
             }
             .navigationTitle(selected.displayName)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Import", systemImage: "plus", action: importFiles) }
+            .toolbar {
+                // Tap imports; touch and hold offers the folder change.
+                Menu("Import", systemImage: "plus") {
+                    Button("Change Import Folder…", systemImage: "folder") {
+                        DocumentPicker.changeFolder(onPick: importFiles)
+                    }
+                } primaryAction: {
+                    DocumentPicker.present(onPick: importFiles)
+                }
+            }
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
@@ -78,14 +87,12 @@ struct LibraryView: View {
         }
     }
 
-    private func importFiles() {
-        DocumentPicker.present { urls in
-            let report = library.importFiles(urls)
-            if let last = report.placed.last { selected = last }
-            if !report.errors.isEmpty { error = report.errors.joined(separator: "\n") }
-            for url in urls { try? FileManager.default.removeItem(at: url) }  // leftover temporary copies
-            askAboutNextUnassigned()
-        }
+    private func importFiles(_ urls: [URL]) {
+        let report = library.importFiles(urls)
+        if let last = report.placed.last { selected = last }
+        if !report.errors.isEmpty { error = report.errors.joined(separator: "\n") }
+        for url in urls { try? FileManager.default.removeItem(at: url) }  // leftover temporary copies
+        askAboutNextUnassigned()
     }
 
     /// Asks which console the next unrecognised game belongs to. Waits a moment so a
