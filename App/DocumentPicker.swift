@@ -4,8 +4,8 @@ import UIKit
 /// Presents the system Files picker straight from UIKit, so it slides up as the normal system
 /// modal. (Embedding it in a SwiftUI sheet nests one modal inside another and looks clumsy.)
 ///
-/// Left alone, the picker opens in Omega's own folder. iOS gives apps no path for Downloads, so
-/// the first import asks for a folder and keeps a bookmark to it; the picker then opens there.
+/// iOS decides where the picker opens, unless the user chose an import folder in Settings.
+/// That folder is kept as a bookmark, because iOS gives apps no path for places like Downloads.
 /// Chosen files arrive as temporary copies (asCopy: true), which the caller deletes.
 @MainActor
 final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
@@ -26,15 +26,17 @@ final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
         self.onPick = onPick
     }
 
-    /// Picks files to import, asking for the import folder first if none is remembered.
+    /// Picks files to import.
     static func present(onPick: @escaping ([URL]) -> Void) {
-        show(importFolder() == nil ? .folder : .files, onPick: onPick)
+        show(.files, onPick: onPick)
     }
 
-    /// Asks for a new import folder, then picks files from it.
-    static func changeFolder(onPick: @escaping ([URL]) -> Void) {
-        show(.folder, onPick: onPick)
+    /// Asks for the import folder. Calls `then` once it is saved, unless cancelled.
+    static func chooseFolder(then: @escaping () -> Void) {
+        show(.folder) { _ in then() }
     }
+
+    static var importFolderName: String? { importFolder()?.lastPathComponent }
 
     private static func show(_ mode: Mode, onPick: @escaping ([URL]) -> Void) {
         guard let top = topViewController() else { return }
@@ -67,14 +69,9 @@ final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
         case .files:
             onPick(urls)
         case .folder:
-            guard let folder = urls.first, Self.remember(folder) else { return }
-            Task {
-                // The next picker can only be presented once this one is gone.
-                while controller.presentingViewController != nil {
-                    try? await Task.sleep(for: .milliseconds(50))
-                }
-                Self.show(.files, onPick: onPick)
-            }
+            guard let folder = urls.first else { return }
+            Self.remember(folder)
+            onPick(urls)
         }
     }
 
@@ -86,15 +83,13 @@ final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
         Self.current = nil
     }
 
-    private static func remember(_ folder: URL) -> Bool {
+    private static func remember(_ folder: URL) {
         let scoped = folder.startAccessingSecurityScopedResource()
         defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
         do {
             UserDefaults.standard.set(try folder.bookmarkData(), forKey: bookmarkKey)
-            return true
         } catch {
             log.error("Can't remember the import folder: \(error)")
-            return false
         }
     }
 
@@ -102,7 +97,7 @@ final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
         guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
         var stale = false
         guard let folder = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale) else { return nil }
-        if stale { _ = remember(folder) }
+        if stale { remember(folder) }
         return folder
     }
 

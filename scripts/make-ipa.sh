@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds an unsigned IPA, to be signed on the device or with another tool.
 # Output: build/omega-emu-v<version>-<dd.mm.yyyy>-<hh.mm>.ipa and a .zip of it beside it.
-# The build number (CFBundleVersion) is the timestamp, shown in the app's library.
+# The build number (CFBundleVersion) is the timestamp, shown in the app's Settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="$(sed -n 's/.*MARKETING_VERSION = \([0-9.]*\);.*/\1/p' omega-emu.xcodeproj/project.pbxproj | head -1)"

@@ -16,7 +16,11 @@ cat > "$FW/Info.plist" <<PLIST
 <key>MinimumOSVersion</key><string>$IPHONEOS_DEPLOYMENT_TARGET</string>
 </dict></plist>
 PLIST
-cp "$SRCROOT/Cores/Genesis-Plus-GX/LICENSE.txt" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/GenesisPlusGX-LICENSE.txt"
+# License texts shown in Settings.
+RES="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+cp "$SRCROOT/LICENSE" "$RES/Omega-LICENSE.txt"
+cp "$SRCROOT/Cores/Genesis-Plus-GX/LICENSE.txt" "$RES/GenesisPlusGX-LICENSE.txt"
+cp "$SRCROOT/Packages/OmegaKit/Sources/CLzma/sdk/LICENSE-lzma-sdk.txt" "$RES/LZMA-SDK-LICENSE.txt"
 if [ "${CODE_SIGNING_ALLOWED:-YES}" = YES ]; then
   codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$FW"
 fi

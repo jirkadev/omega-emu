@@ -11,23 +11,15 @@ struct LibraryView: View {
     @State private var skipped: Set<URL> = []
 
     private enum Sheet: Identifiable {
+        case settings
         case assign(URL)
         var id: String {
             switch self {
+            case .settings: "settings"
             case .assign(let url): "assign-\(url.path)"
             }
         }
     }
-
-    /// "v0.1 · built 2026-12-28 12:30", from the version and the timestamp build number set by make-ipa.sh.
-    private static let buildLabel: String = {
-        let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info["CFBundleVersion"] as? String ?? ""
-        guard build.count == 12 else { return "v\(version) (\(build))" }
-        let d = Array(build)
-        return "v\(version) · built \(String(d[0..<4]))-\(String(d[4..<6]))-\(String(d[6..<8])) \(String(d[8..<10])):\(String(d[10..<12]))"
-    }()
 
     var body: some View {
         NavigationStack {
@@ -41,24 +33,21 @@ struct LibraryView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .always))
             .indexViewStyle(.page(backgroundDisplayMode: .always))
-            .safeAreaInset(edge: .bottom) {
-                Text(Self.buildLabel).font(.footnote).foregroundStyle(.secondary).padding(.bottom, 28)
-            }
             .navigationTitle(selected.displayName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // Tap imports; touch and hold offers the folder change.
-                Menu("Import", systemImage: "plus") {
-                    Button("Change Import Folder…", systemImage: "folder") {
-                        DocumentPicker.changeFolder(onPick: importFiles)
-                    }
-                } primaryAction: {
-                    DocumentPicker.present(onPick: importFiles)
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Settings", systemImage: "gearshape") { sheet = .settings }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Import", systemImage: "plus") { DocumentPicker.present(onPick: importFiles) }
                 }
             }
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
+            case .settings:
+                SettingsView()
             case .assign(let file):
                 AssignSystemView(file: file) { system in
                     self.sheet = nil
@@ -132,7 +121,7 @@ private struct SystemPage: View {
                 }
             }
             .padding([.horizontal, .bottom])
-            .padding(.bottom, 60)  // room for the page dots and build label
+            .padding(.bottom, 60)  // room for the page dots
         }
         .overlay {
             if games.isEmpty {
