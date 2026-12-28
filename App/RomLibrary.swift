@@ -45,7 +45,8 @@ final class RomLibrary {
             _ = try? ingest(file, into: &ignored)
         }
         unassigned = []
-        for file in contents(of: Self.root) where Self.isGame(file) {
+        // Archives that failed to open stay in Roms untouched and are not offered for assignment.
+        for file in contents(of: Self.root) where Self.isGame(file) && (!Self.isArchive(file) || (Self.isZip(file) && Self.isSingleROM(file))) {
             if let system = detect(file) {
                 _ = try? place(file, in: system)
             } else {
@@ -106,13 +107,15 @@ final class RomLibrary {
     /// Stores every game found in `file` and returns how many. A zip with exactly one game is kept as
     /// it is; bigger or nested archives are opened; loose games are zipped to save space.
     private func ingest(_ file: URL, depth: Int = 0, into report: inout ImportReport) throws -> Int {
-        guard Self.isZip(file) else { return try ingestROM(file, into: &report) }
+        guard Self.isArchive(file) else { return try ingestROM(file, into: &report) }
         guard depth < Self.maxDepth else { throw ZipArchive.ZipError.unsupported("archives nested too deep") }
         let scratch = try makeScratch()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let found = try ZipArchive.extract(from: file, extensions: Emulator.romExtensions + ["zip"], to: scratch)
-        let roms = found.filter { !Self.isZip($0) }
-        if roms.count == 1 && found.count == 1 {
+        let found = try Self.isSevenZip(file)
+            ? SevenZip.extract(from: file, extensions: Emulator.romExtensions + ["zip", "7z"], to: scratch)
+            : ZipArchive.extract(from: file, extensions: Emulator.romExtensions + ["zip", "7z"], to: scratch)
+        let roms = found.filter { !Self.isArchive($0) }
+        if Self.isZip(file) && roms.count == 1 && found.count == 1 {
             let system = ConsoleSystem.detect(url: roms[0])
             _ = try place(file, in: system)
             if let system { report.placed.append(system) }
@@ -172,8 +175,11 @@ final class RomLibrary {
 
     private static func isZip(_ url: URL) -> Bool { url.pathExtension.lowercased() == "zip" }
 
+    private static func isSevenZip(_ url: URL) -> Bool { url.pathExtension.lowercased() == "7z" }
+    private static func isArchive(_ url: URL) -> Bool { isZip(url) || isSevenZip(url) }
+
     private static func isGame(_ url: URL) -> Bool {
-        isZip(url) || Emulator.romExtensions.contains(url.pathExtension.lowercased())
+        isArchive(url) || Emulator.romExtensions.contains(url.pathExtension.lowercased())
     }
 
     /// True for a zip that holds one game and nothing nested, so it can be filed unchanged.
