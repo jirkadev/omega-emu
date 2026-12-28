@@ -19,11 +19,16 @@ To keep your signing settings out of git, create `Local.xcconfig`:
     Cores/scripts/build-core.sh macosx
     cd Packages/OmegaKit && swift test
 
-## License constraint
-Genesis Plus GX forbids sale and use in any commercial product or activity
-(`Cores/Genesis-Plus-GX/LICENSE.txt`). Ask its authors before adding donations
-or paid perks. The app must reproduce the license text; it is bundled as a
-resource but there is no screen that shows it yet.
+## Games
+No games or BIOS files are included. Use files you are legally entitled to use.
+
+## License
+The code in this repository is under the MIT License (`LICENSE`).
+
+That does not cover the emulator core. Genesis Plus GX keeps its own license,
+which forbids selling it or using it in any commercial product or activity
+(`Cores/Genesis-Plus-GX/LICENSE.txt`). This applies to any build of the app that
+includes the core. `libretro.h` carries its own MIT notice.
 
 ## Next
 - Play-test on a device (video, audio, touch, controller, battery saves)

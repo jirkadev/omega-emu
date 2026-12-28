@@ -1,13 +1,13 @@
 # omega-emu (codename Omega)
 
 Free, unofficial Sega emulator for iPhone and iPad, in the spirit of Delta.
-Pitch: `~/Downloads/sega_ios_ipados_pitch.pdf`. Build and test commands: `README.md`.
+Build and test commands: `README.md`.
 
 ## Decisions
-- Free for now; maybe Patreon-like support later. Genesis Plus GX forbids commercial
-  use, so ask its authors before adding donations or paid perks.
-- The user installs an unsigned IPA (`scripts/make-ipa.sh`) and signs it on the iPad
-  with their own signer. Don't set a signing team in the project.
+- Free and non-commercial: the Genesis Plus GX license forbids commercial use.
+- Code is MIT licensed; cores keep their own licenses.
+- Keep signing settings out of the project (use `Local.xcconfig`).
+  `scripts/make-ipa.sh` builds an unsigned IPA.
 - Don't use "Sega" in the app name or icon.
 
 ## Layout
