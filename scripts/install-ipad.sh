@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DEVICE="${1:-}"
 if [ -z "$DEVICE" ]; then
-  DEVICE="$(xcrun devicectl list devices 2>/dev/null | awk '/connected/ {for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) {print $i; exit}}')"
+  DEVICE="$(xcrun devicectl list devices 2>/dev/null | awk '/connected|available \(paired\)/ {for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) {print $i; exit}}')"
 fi
 [ -n "$DEVICE" ] || { echo "No connected device. Plug it in, unlock it and tap Trust."; exit 1; }
 BUILD="$(date +%Y%m%d%H%M)"

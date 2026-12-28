@@ -9,6 +9,8 @@ Build and test commands: `README.md`.
 - Keep signing settings out of the project (use `Local.xcconfig`).
   `scripts/make-ipa.sh` builds an unsigned IPA.
 - Don't use "Sega" in the app name or icon.
+- Never commit without the owner's approval. Show what would be committed and wait for a yes
+  ("c" means commit). This holds for every commit, each time.
 
 ## Layout
 - `App/`: SwiftUI library and player, Metal video, audio, touch and controller input
