@@ -15,7 +15,7 @@ struct PlayerView: View {
                 GameView(emulator: emulator, input: session.input)
                     .aspectRatio(4 / 3, contentMode: .fit)
                     .frame(maxHeight: .infinity)
-                TouchControls(input: session.input)
+                TouchControls(input: session.input).ignoresSafeArea()
             } else if let error = session.error {
                 Text(error).foregroundStyle(.white).padding()
             }

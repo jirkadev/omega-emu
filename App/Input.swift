@@ -24,73 +24,106 @@ final class InputState {
     }
 }
 
-struct TouchControls: View {
+/// On-screen pad. A plain UIKit view reading raw touches: every finger is re-mapped to buttons
+/// on each touch event, so rolling a thumb, multi-touch and lost touch-ends cannot leave
+/// a button stuck or stop responding the way SwiftUI drag gestures did.
+struct TouchControls: UIViewRepresentable {
     let input: InputState
 
-    var body: some View {
-        VStack {
-            Spacer()
-            HStack(alignment: .bottom) {
-                DirectionPad(input: input)
-                Spacer()
-                VStack(alignment: .trailing, spacing: 24) {
-                    PadButton(label: "Start", button: .start, input: input)
-                    HStack(spacing: 12) {
-                        PadButton(label: "A", button: .a, input: input)
-                        PadButton(label: "B", button: .b, input: input)
-                        PadButton(label: "C", button: .c, input: input)
-                    }
-                }
-            }
-            .padding()
+    func makeUIView(context: Context) -> TouchPadView { TouchPadView(input: input) }
+    func updateUIView(_ view: TouchPadView, context: Context) {}
+}
+
+final class TouchPadView: UIView {
+    private let input: InputState
+    private let dpadSize: CGFloat = 160
+    private let buttonSize: CGFloat = 64
+    private let dpadView = UIImageView(image: UIImage(systemName: "dpad.fill"))
+    private let buttons: [(PadInput, String)] = [(.start, "Start"), (.a, "A"), (.b, "B"), (.c, "C")]
+    private var buttonViews: [PadInput: UILabel] = [:]
+
+    init(input: InputState) {
+        self.input = input
+        super.init(frame: .zero)
+        isMultipleTouchEnabled = true
+        backgroundColor = .clear
+        dpadView.tintColor = UIColor.white.withAlphaComponent(0.35)
+        dpadView.contentMode = .scaleAspectFit
+        addSubview(dpadView)
+        for (button, title) in buttons {
+            let label = UILabel()
+            label.text = title
+            label.textAlignment = .center
+            label.font = .preferredFont(forTextStyle: .headline)
+            label.textColor = .white
+            label.layer.masksToBounds = true
+            label.layer.cornerRadius = buttonSize / 2
+            label.isUserInteractionEnabled = false
+            addSubview(label)
+            buttonViews[button] = label
         }
-    }
-}
-
-private struct PadButton: View {
-    let label: String
-    let button: PadInput
-    let input: InputState
-
-    var body: some View {
-        Text(label)
-            .font(.headline)
-            .foregroundStyle(.white)
-            .frame(width: 64, height: 64)
-            .background(.white.opacity(0.2), in: Circle())
-            .contentShape(Circle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in input.touched.insert(button) }
-                .onEnded { _ in input.touched.remove(button) })
-    }
-}
-
-/// One touch surface, so a thumb can roll between directions and hit diagonals.
-private struct DirectionPad: View {
-    let input: InputState
-    private let size: CGFloat = 160
-
-    var body: some View {
-        Image(systemName: "dpad.fill")
-            .resizable()
-            .foregroundStyle(.white.opacity(0.35))
-            .frame(width: size, height: size)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { update($0.location) }
-                .onEnded { _ in release() })
+        dpadView.isUserInteractionEnabled = false
+        refresh()
     }
 
-    private func release() {
-        input.touched.subtract([.up, .down, .left, .right])
+    required init?(coder: NSCoder) { fatalError() }
+
+    private var insets: UIEdgeInsets { window?.safeAreaInsets ?? safeAreaInsets }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let margin: CGFloat = 20
+        let bottom = bounds.height - max(insets.bottom, 12) - margin
+        dpadView.frame = CGRect(x: max(insets.left, 12) + margin, y: bottom - dpadSize, width: dpadSize, height: dpadSize)
+        var x = bounds.width - max(insets.right, 12) - margin
+        for button in [PadInput.c, .b, .a] {
+            x -= buttonSize
+            buttonViews[button]?.frame = CGRect(x: x, y: bottom - buttonSize, width: buttonSize, height: buttonSize)
+            x -= 12
+        }
+        let rightEdge = bounds.width - max(insets.right, 12) - margin
+        buttonViews[.start]?.frame = CGRect(x: rightEdge - buttonSize, y: bottom - buttonSize * 2 - 24,
+                                            width: buttonSize, height: buttonSize)
     }
 
-    private func update(_ point: CGPoint) {
-        release()
-        let dead = size / 8
-        if point.x < size / 2 - dead { input.touched.insert(.left) }
-        if point.x > size / 2 + dead { input.touched.insert(.right) }
-        if point.y < size / 2 - dead { input.touched.insert(.up) }
-        if point.y > size / 2 + dead { input.touched.insert(.down) }
+    override func didMoveToWindow() { setNeedsLayout() }
+
+    // MARK: Touches
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { update(event) }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { update(event) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { update(event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { update(event) }
+
+    /// Rebuilds the whole pressed set from the fingers that are still down.
+    private func update(_ event: UIEvent?) {
+        var pressed: Set<PadInput> = []
+        for touch in event?.allTouches ?? [] where touch.phase != .ended && touch.phase != .cancelled {
+            let point = touch.location(in: self)
+            pressed.formUnion(directions(at: point))
+            for (button, view) in buttonViews where view.frame.insetBy(dx: -10, dy: -10).contains(point) {
+                pressed.insert(button)
+            }
+        }
+        input.touched = pressed
+        refresh()
+    }
+
+    private func directions(at point: CGPoint) -> Set<PadInput> {
+        let pad = dpadView.frame
+        guard pad.insetBy(dx: -20, dy: -20).contains(point) else { return [] }
+        let dead = dpadSize / 8
+        var result: Set<PadInput> = []
+        if point.x < pad.midX - dead { result.insert(.left) }
+        if point.x > pad.midX + dead { result.insert(.right) }
+        if point.y < pad.midY - dead { result.insert(.up) }
+        if point.y > pad.midY + dead { result.insert(.down) }
+        return result
+    }
+
+    private func refresh() {
+        for (button, view) in buttonViews {
+            view.backgroundColor = UIColor.white.withAlphaComponent(input.touched.contains(button) ? 0.5 : 0.2)
+        }
     }
 }
