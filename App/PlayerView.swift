@@ -3,6 +3,8 @@ import SwiftUI
 
 struct PlayerView: View {
     let game: Game
+    /// Called when the game runs, not when it fails to open.
+    let onStart: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -35,7 +37,10 @@ struct PlayerView: View {
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
-        .onAppear { session.start(game) }
+        .onAppear {
+            session.start(game)
+            if session.emulator != nil { onStart() }
+        }
         .onDisappear { session.stop() }
         .onChange(of: scenePhase) { _, phase in session.setActive(phase == .active) }
     }

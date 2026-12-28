@@ -9,6 +9,8 @@ struct Game: Identifiable, Hashable {
     var displayTitle: String
     var id: URL { url }
     var title: String { url.deletingPathExtension().lastPathComponent }
+    /// Identifies the game in saved settings; the full path changes when the app is reinstalled.
+    var key: String { system.folderName + "/" + title }
 }
 
 /// Documents/Roms/<Console>/<game>. Every supported console has its folder from the start,
@@ -22,6 +24,19 @@ final class RomLibrary {
     private(set) var games: [ConsoleSystem: [Game]] = [:]
     /// Game files we could not assign to a console yet. They wait in the Roms folder.
     private(set) var unassigned: [URL] = []
+
+    /// Settings key for the blue dot on unplayed games; on unless the user turned it off.
+    static let showUnplayedKey = "showUnplayedDots"
+    private static let playedKey = "playedGames"
+    /// Keys of the games that were started at least once. All others are unplayed.
+    private var played = Set(UserDefaults.standard.stringArray(forKey: playedKey) ?? [])
+
+    func isPlayed(_ game: Game) -> Bool { played.contains(game.key) }
+
+    func setPlayed(_ isPlayed: Bool, _ game: Game) {
+        if isPlayed { played.insert(game.key) } else { played.remove(game.key) }
+        UserDefaults.standard.set(played.sorted(), forKey: Self.playedKey)
+    }
 
     /// Covers live in Documents/Covers/<Console>/<game title>.png (or jpg), from CoverDownloader
     /// or added by hand.
@@ -82,6 +97,13 @@ final class RomLibrary {
             found.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
             return (system, found)
         })
+
+        // A removed game counts as new if it is added again.
+        let left = played.intersection(games.values.joined().map(\.key))
+        if left != played {
+            played = left
+            UserDefaults.standard.set(played.sorted(), forKey: Self.playedKey)
+        }
     }
 
     // MARK: Importing

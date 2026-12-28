@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(CoverDownloader.settingKey) private var downloadCovers = true
+    @AppStorage(RomLibrary.showUnplayedKey) private var showUnplayed = true
     @State private var folderName = DocumentPicker.importFolderName
 
     var body: some View {
@@ -23,6 +24,12 @@ struct SettingsView: View {
                     Toggle("Download box art", isOn: $downloadCovers)
                 } footer: {
                     Text("Finds covers by game name in the libretro collection (libretro.com and GitHub).")
+                }
+
+                Section {
+                    Toggle("Mark unplayed games", isOn: $showUnplayed)
+                } footer: {
+                    Text("Shows a blue dot next to games you haven't played yet.")
                 }
 
                 Section {

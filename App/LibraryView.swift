@@ -79,7 +79,7 @@ struct LibraryView: View {
         }
         .environment(covers)
         .environment(library)
-        .fullScreenCover(item: $playing) { PlayerView(game: $0) }
+        .fullScreenCover(item: $playing) { game in PlayerView(game: game) { library.setPlayed(true, game) } }
         .photosPicker(isPresented: $pickingCover, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
             guard let item, let game = coverGame else { return }
@@ -160,6 +160,8 @@ private struct SystemPage: View {
     let play: (Game) -> Void
     let chooseCover: (Game) -> Void
     let delete: (Game) -> Void
+    @Environment(RomLibrary.self) private var library
+    @AppStorage(RomLibrary.showUnplayedKey) private var showUnplayed = true
 
     private let columns = [GridItem(.adaptive(minimum: 120, maximum: 190), spacing: 16, alignment: .top)]
 
@@ -173,9 +175,16 @@ private struct SystemPage: View {
             }
             LazyVGrid(columns: columns, spacing: 20) {
                 ForEach(games) { game in
-                    Button { play(game) } label: { GameCard(game: game) }
+                    Button { play(game) } label: { GameCard(game: game, isNew: showUnplayed && !library.isPlayed(game)) }
                         .buttonStyle(.plain)
                         .contextMenu {
+                            if showUnplayed {
+                                let isPlayed = library.isPlayed(game)
+                                Button(isPlayed ? "Mark as Unplayed" : "Mark as Played",
+                                       systemImage: isPlayed ? "circle.fill" : "checkmark.circle") {
+                                    library.setPlayed(!isPlayed, game)
+                                }
+                            }
                             Button("Choose Cover…", systemImage: "photo") { chooseCover(game) }
                             Button("Delete", systemImage: "trash", role: .destructive) { delete(game) }
                         }
@@ -196,6 +205,8 @@ private struct SystemPage: View {
 /// A box-shaped cover with the game's name underneath.
 private struct GameCard: View {
     let game: Game
+    /// Not played yet: shows a blue dot before the name, like iOS does for new apps.
+    let isNew: Bool
     @Environment(CoverDownloader.self) private var covers
 
     /// Width divided by height of the game boxes, about the same for all four consoles.
@@ -208,12 +219,15 @@ private struct GameCard: View {
                 .overlay { cover }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
-            Text(game.displayTitle)
+            (isNew ? Text("\(Self.dot) \(game.displayTitle)") : Text(game.displayTitle))
                 .font(.footnote.weight(.medium))
                 .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.center)
+                .accessibilityLabel(isNew ? "\(game.displayTitle), not played yet" : game.displayTitle)
         }
     }
+
+    private static let dot = Text(Image(systemName: "circle.fill")).font(.system(size: 8)).baselineOffset(1.5).foregroundStyle(.blue)
 
     @ViewBuilder private var cover: some View {
         let version = covers.versions[game.url, default: 0]
