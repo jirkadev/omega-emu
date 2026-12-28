@@ -78,6 +78,7 @@ struct LibraryView: View {
             }
         }
         .environment(covers)
+        .environment(library)
         .fullScreenCover(item: $playing) { PlayerView(game: $0) }
         .photosPicker(isPresented: $pickingCover, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
@@ -106,7 +107,7 @@ struct LibraryView: View {
 
     private func delete(_ game: Game) {
         covers.forget(game)
-        library.delete(game)
+        library.delete([game])
     }
 
     private func importFiles(_ urls: [URL]) {

@@ -25,6 +25,10 @@ struct SettingsView: View {
                     Text("Finds covers by game name in the libretro collection (libretro.com and GitHub).")
                 }
 
+                Section {
+                    NavigationLink("Delete games") { DeleteGamesView() }
+                }
+
                 Section("About") {
                     LabeledContent("Version", value: Self.version)
                     LabeledContent("Built", value: Self.built)

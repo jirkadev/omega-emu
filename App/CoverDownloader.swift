@@ -85,6 +85,8 @@ final class CoverDownloader {
                 if RomLibrary.coverURL(for: job.game) == nil, FileManager.default.fileExists(atPath: job.game.url.path),
                    try await Self.download(job.name, for: job.game) {
                     versions[job.game.url, default: 0] += 1
+                    // The game was deleted during the download.
+                    if !FileManager.default.fileExists(atPath: job.game.url.path) { forget(job.game) }
                 }
                 failuresInARow = 0
             } catch {

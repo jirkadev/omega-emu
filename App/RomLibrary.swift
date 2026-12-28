@@ -117,9 +117,12 @@ final class RomLibrary {
         reload()
     }
 
-    func delete(_ game: Game) {
-        try? FileManager.default.removeItem(at: game.url)
+    /// Deletes the games' files and returns the ones that are still there. Saves are kept.
+    @discardableResult
+    func delete(_ games: [Game]) -> [Game] {
+        for game in games { try? FileManager.default.removeItem(at: game.url) }
         reload()
+        return games.filter { FileManager.default.fileExists(atPath: $0.url.path) }
     }
 
     // MARK: Helpers
