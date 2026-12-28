@@ -13,7 +13,7 @@ To keep your signing settings out of git, create `Local.xcconfig`:
     BUNDLE_ID = your.bundle.id
 
 ## Unsigned IPA
-    scripts/make-ipa.sh         # writes build/omega-emu.ipa
+    scripts/make-ipa.sh         # writes build/omega-emu-<version>-<date>-<time>.ipa (plus .zip)
 
 ## Test
     Cores/scripts/build-core.sh macosx

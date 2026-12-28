@@ -22,6 +22,16 @@ struct LibraryView: View {
     @State private var playing: Game?
     @State private var error: String?
 
+    /// "v0.1 · built 2026-12-28 12:30", from the version and the timestamp build number set by make-ipa.sh.
+    private static let buildLabel: String = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info["CFBundleVersion"] as? String ?? ""
+        guard build.count == 12 else { return "v\(version) (\(build))" }
+        let d = Array(build)
+        return "v\(version) · built \(String(d[0..<4]))-\(String(d[4..<6]))-\(String(d[6..<8])) \(String(d[8..<10])):\(String(d[10..<12]))"
+    }()
+
     private static let romDirectory = URL.documentsDirectory.appending(path: "Roms")
 
     var body: some View {
@@ -44,6 +54,9 @@ struct LibraryView: View {
                     ContentUnavailableView("No games yet", systemImage: "gamecontroller",
                                            description: Text("Import your own game files with the + button."))
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Text(Self.buildLabel).font(.footnote).foregroundStyle(.secondary).padding(.bottom, 4)
             }
             .navigationTitle("Omega")
             .toolbar { Button("Import", systemImage: "plus") { importing = true } }
@@ -70,15 +83,19 @@ struct LibraryView: View {
     private func importFiles(_ result: Result<[URL], Error>) {
         do {
             for source in try result.get() {
-                guard Emulator.romExtensions.contains(source.pathExtension.lowercased()) else {
-                    error = "\(source.lastPathComponent) is not a supported game file."
-                    continue
-                }
                 let scoped = source.startAccessingSecurityScopedResource()
                 defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-                let target = Self.romDirectory.appending(path: source.lastPathComponent)
-                if !FileManager.default.fileExists(atPath: target.path) {
-                    try FileManager.default.copyItem(at: source, to: target)
+                let ext = source.pathExtension.lowercased()
+                if ext == "zip" {
+                    let added = try ZipArchive.extract(from: source, extensions: Emulator.romExtensions, to: Self.romDirectory)
+                    if added.isEmpty { error = "\(source.lastPathComponent) has no new game files." }
+                } else if Emulator.romExtensions.contains(ext) {
+                    let target = Self.romDirectory.appending(path: source.lastPathComponent)
+                    if !FileManager.default.fileExists(atPath: target.path) {
+                        try FileManager.default.copyItem(at: source, to: target)
+                    }
+                } else {
+                    error = "\(source.lastPathComponent) is not a supported game file."
                 }
             }
         } catch {
